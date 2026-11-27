@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Your CampusOS Account Credentials</title>
+    <style>
+      body { font-family: Arial, sans-serif; background: #f7f7f7; color: #333; }
+      .container { max-width: 520px; margin: 40px auto; background: #fff; padding: 30px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+      .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 16px; margin: 18px 0; }
+      .box p { margin: 6px 0; font-size: 14px; }
+      .footer { margin-top: 30px; font-size: 12px; color: #888; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h2>Welcome to CampusOS, <%= name %>!</h2>
+      <p>A <strong><%= role %></strong> account has been created for you by the University Administration.</p>
+      <div class="box">
+        <p><strong>Email:</strong> <%= email %></p>
+        <p><strong>Temporary Password:</strong> <code><%= temporaryPassword %></code></p>
+        <p><strong>Login URL:</strong> <a href="<%= loginUrl %>"><%= loginUrl %></a></p>
+      </div>
+      <p><strong>Important:</strong> For your security, you will be prompted to change your password immediately after logging in.</p>
+      <div class="footer">&copy; CampusOS. All rights reserved.</div>
+    </div>
+  </body>
+</html>

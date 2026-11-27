@@ -1,0 +1,26 @@
+enum Role {
+  STUDENT
+  TEACHER
+  ALUMNI
+  CLUB_ADMIN
+  MODERATOR
+  UNIVERSITY_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  PENDING_APPROVAL
+  SUSPENDED
+  BLOCKED
+}
+
+enum AuthProvider {
+  CREDENTIALS
+  GOOGLE
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}

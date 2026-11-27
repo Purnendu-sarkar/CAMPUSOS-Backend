@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Welcome to CampusOS</title>
+    <style>
+      body { font-family: Arial, sans-serif; background: #f7f7f7; color: #333; }
+      .container { max-width: 520px; margin: 40px auto; background: #fff; padding: 30px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+      .badge { display: inline-block; padding: 6px 12px; border-radius: 999px; background: #eef4ff; color: #1d4ed8; font-size: 12px; font-weight: bold; margin-bottom: 14px; }
+      .footer { margin-top: 30px; font-size: 12px; color: #888; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="badge">CampusOS</div>
+      <h2>Welcome to CampusOS, <%= name %>!</h2>
+      <% if (typeof isPendingApproval !== "undefined" && isPendingApproval) { %>
+        <p>Your email has been verified successfully.</p>
+        <p>Your <strong>Alumni</strong> account is currently <strong>pending University Admin approval</strong>. You will receive another email as soon as your profile is reviewed.</p>
+      <% } else { %>
+        <p>Thanks for joining <strong>CampusOS</strong> ("One Platform. Your Entire Campus Life."). Your account is now active.</p>
+        <p>You can now manage your academic life, explore jobs &amp; internships, connect with alumni mentors, join campus clubs, and use AI Career Tools.</p>
+      <% } %>
+      <div class="footer">&copy; CampusOS. All rights reserved.</div>
+    </div>
+  </body>
+</html>

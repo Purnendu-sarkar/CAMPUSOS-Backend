@@ -1,0 +1,26 @@
+model User {
+  id                 String       @id @default(uuid())
+  name               String
+  email              String       @unique
+  password           String?
+  role               Role         @default(STUDENT)
+  status             UserStatus   @default(ACTIVE)
+  authProvider       AuthProvider @default(CREDENTIALS)
+  googleId           String?      @unique
+  isVerified         Boolean      @default(false)
+  needPasswordChange Boolean      @default(false)
+  imageUrl           String?
+  imagePublicId      String?
+  isDeleted          Boolean      @default(false)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  studentProfile StudentProfile?
+  teacherProfile TeacherProfile?
+  alumniProfile  AlumniProfile?
+
+  @@index([role], name: "idx_user_role")
+  @@index([status], name: "idx_user_status")
+  @@index([isDeleted], name: "idx_user_isDeleted")
+  @@map("users")
+}

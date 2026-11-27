@@ -1,0 +1,68 @@
+model StudentProfile {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  studentId   String   @unique
+  department  String
+  batch       String
+  semester    String?
+  cgpa        Float?
+  skills      String[]
+  careerGoal  String?
+  bio         String?
+  cvUrl       String?
+  cvPublicId  String?
+  linkedinUrl String?
+  githubUrl   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([department], name: "idx_student_department")
+  @@index([batch], name: "idx_student_batch")
+  @@map("student_profiles")
+}
+
+model TeacherProfile {
+  id             String   @id @default(uuid())
+  userId         String   @unique
+  employeeId     String?  @unique
+  department     String
+  designation    String
+  specialization String[]
+  officeRoom     String?
+  bio            String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([department], name: "idx_teacher_department")
+  @@map("teacher_profiles")
+}
+
+model AlumniProfile {
+  id                       String    @id @default(uuid())
+  userId                   String    @unique
+  studentId                String?
+  department               String
+  graduationYear           Int
+  currentCompany           String?
+  designation              String?
+  industry                 String?
+  skills                   String[]
+  linkedinUrl              String?
+  isAvailableForMentorship Boolean   @default(true)
+  bio                      String?
+  approvedById             String?
+  approvedAt               DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([department], name: "idx_alumni_department")
+  @@index([graduationYear], name: "idx_alumni_graduationYear")
+  @@index([isAvailableForMentorship], name: "idx_alumni_mentorship")
+  @@map("alumni_profiles")
+}
