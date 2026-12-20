@@ -1,4 +1,4 @@
-import type { Role, UserStatus } from "../../../generated/prisma/enums";
+import type { Role } from "../../../generated/prisma/enums";
 
 export interface IRequestUser {
 	userId: string;
@@ -46,37 +46,6 @@ export interface ILoginUserPayload {
 
 export interface IGoogleLoginPayload {
 	idToken: string;
-}
-
-export interface ITeacherProfileInput {
-	employeeId?: string;
-	department: string;
-	designation: string;
-	specialization?: string[];
-	officeRoom?: string;
-	bio?: string;
-}
-
-export interface IAdminCreateUserPayload {
-	name: string;
-	email: string;
-	role: "TEACHER" | "MODERATOR" | "ADMIN";
-	teacherProfile?: ITeacherProfileInput;
-}
-
-export interface IReviewAlumniPayload {
-	status: "ACTIVE" | "BLOCKED";
-	reason?: string;
-}
-
-export interface IAdminUsersQuery {
-	page?: number;
-	limit?: number;
-	role?: Role;
-	status?: UserStatus;
-	searchTerm?: string;
-	sortBy?: "createdAt" | "name" | "email";
-	sortOrder?: "asc" | "desc";
 }
 
 export interface IChangePasswordPayload {

@@ -14,6 +14,14 @@ export const AUTH_LIFETIMES = {
 	maxOtpResendsPerHour: 5,
 } as const;
 
+export const AUTH_RATE_LIMITS = {
+	login: { windowMs: 15 * 60 * 1000, max: 10 },
+	register: { windowMs: 60 * 60 * 1000, max: 10 },
+	otpVerify: { windowMs: 15 * 60 * 1000, max: 10 },
+	otpResend: { windowMs: 60 * 60 * 1000, max: 5 },
+	forgotPassword: { windowMs: 60 * 60 * 1000, max: 5 },
+} as const;
+
 export const ROLES = ["STUDENT", "TEACHER", "ALUMNI", "MODERATOR", "ADMIN"] as const;
 export type GlobalRole = (typeof ROLES)[number];
 

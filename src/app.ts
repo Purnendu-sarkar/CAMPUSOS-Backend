@@ -5,7 +5,6 @@ import express, {
 	type Request,
 	type Response,
 } from "express";
-import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import httpStatus from "http-status";
 import config from "./app/config";
@@ -14,7 +13,8 @@ import { notFound } from "./app/middleware/notFound";
 import { originCheck } from "./app/middleware/originCheck";
 import { AuthRoutes } from "./app/module/auth/auth.route";
 import { UserRoutes } from "./app/module/user/user.route";
-import { ClubRoutes } from "./app/module/club/club.route";
+import { ClubAdminRoutes, ClubRoutes } from "./app/module/club/club.route";
+import { AdminRoutes } from "./app/module/admin/admin.route";
 
 const app: Application = express();
 
@@ -40,21 +40,11 @@ app.use(express.urlencoded({ extended: true, limit: "100kb" }));
 app.use(express.json({ limit: "100kb" }));
 app.use(cookieParser());
 
-const authRateLimiter = rateLimit({
-	windowMs: 15 * 60 * 1000,
-	max: 60,
-	standardHeaders: true,
-	legacyHeaders: false,
-	message: {
-		success: false,
-		statusCode: httpStatus.TOO_MANY_REQUESTS,
-		message: "Too many authentication requests. Please try again later.",
-	},
-});
-
-app.use("/api/v1/auth", authRateLimiter, AuthRoutes);
+app.use("/api/v1/auth", AuthRoutes);
 app.use("/api/v1/user", UserRoutes);
 app.use("/api/v1/clubs", ClubRoutes);
+app.use("/api/v1/admin/clubs", ClubAdminRoutes);
+app.use("/api/v1/admin", AdminRoutes);
 
 // Basic route
 app.get("/", async (_req: Request, res: Response) => {

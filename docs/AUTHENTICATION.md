@@ -1,38 +1,38 @@
-# CampusOS Authentication
+# CampusOS Authentication and Authorization
 
-This document describes the production-auth foundation in this branch. The API remains under `/api/v1`; the Next.js app proxies browser requests through the same origin.
+The API is served under `/api/v1`; the Next.js application proxies browser requests through the same origin. This document describes the implemented production-auth contract in this branch.
 
-## Roles and permissions
+## Roles, permissions, and status
 
-Global roles are `STUDENT`, `TEACHER`, `ALUMNI`, `MODERATOR`, and `ADMIN`. A user may have multiple rows in `UserRole`. Club authority is separate: `ClubMember.role` is `PRESIDENT`, `ADMIN`, or `MEMBER` for a specific club. Moderators receive moderation permissions only; only Admins manage users, roles, invitations, and account status.
+Global roles are `STUDENT`, `TEACHER`, `ALUMNI`, `MODERATOR`, and `ADMIN`. Club authority is separate: `ClubMember.role` is `PRESIDENT`, `ADMIN`, or `MEMBER` for one club. Admin-only user management is permission guarded; club mutations additionally require the caller's club role and resource scope.
 
-## Status lifecycle
+The normal lifecycle is `PENDING_VERIFICATION -> ACTIVE` for eligible official-domain students. Non-official students and verified alumni applications use `PENDING_APPROVAL`; admin approval activates them and rejection moves them to `REJECTED`. Active users may be `SUSPENDED` or `DEACTIVATED`. Disabled and rejected users cannot use protected APIs.
 
-`PENDING_VERIFICATION -> ACTIVE` is used for official-domain Students after OTP; non-official Students and all verified Alumni applications become `PENDING_APPROVAL`. Admin approval moves pending accounts to `ACTIVE`; rejection moves them to `REJECTED`. Active accounts may become `SUSPENDED` or `DEACTIVATED`; disabled/rejected accounts cannot use protected APIs. Session revocation is required for administrative disabling and password security events.
+## Implemented endpoints
 
-## Token and cookie policy
+- Authentication: register, verify/resend OTP, login, Google login, logout/logout-all, refresh rotation, password reset/change, `/auth/me`, and invitation acceptance.
+- Admin: `/admin/users`, `/admin/users/:userId`, status actions, role grant/revoke, student-to-alumni conversion, `/admin/invites`, invite resend, and `/admin/audit-logs`.
+- Clubs: `/clubs`, `/clubs/my`, `/clubs/:clubId`, member add/remove/role change, advisor assignment, and admin approval/rejection/suspension under `/admin/clubs`.
 
-Access JWTs are 15-minute httpOnly cookies and contain only `sub`, `sid`, and `jti`. Refresh tokens are opaque random values, stored as SHA-256 hashes in `Session`, rotated on every use, and revoked on logout, password changes/resets, account disabling, and reuse detection. Token values are never returned in JSON. `AUTH_TOKEN_PEPPER` is used for HMAC-SHA256 OTP/invite hashes. Cookies use `SameSite=Lax`; production sets `Secure`.
+Invitation acceptance requires the invited email, token, name, and password. The frontend sends an invitation link and never displays or stores a temporary password.
 
-## Local setup
+## Security contract
 
-1. Copy `.env.example` to `.env` and provide values without committing `.env`.
-2. Add a real `AUTH_TOKEN_PEPPER` of at least 32 characters and configure `OFFICIAL_EMAIL_DOMAINS` when official-domain auto-activation is desired.
-3. Ensure PostgreSQL and SMTP are available.
-4. Review the migration and take a backup before running any migration command.
-5. Run `npm run db:generate`, then review/apply the migration in a controlled environment.
-6. Run `npm run db:seed` explicitly. The server no longer mutates the admin account at startup.
+Access JWTs are short-lived httpOnly cookies and contain only `sub`, `sid`, and `jti`. Refresh tokens are opaque random values, stored as SHA-256 hashes, rotated on every use, and revoked on logout, password events, account disabling, and reuse detection. Token values are never returned in JSON. OTP and invite hashes use `AUTH_TOKEN_PEPPER` with HMAC-SHA256.
 
-## Future module authorization
+Passwords use bcrypt and are rehashed to the configured production cost when an older cost is encountered. Login, OTP, password-reset, and invite-resend flows have route-specific per-IP/per-email limits. Mutating cookie-authenticated requests require a matching allowed Origin/Referer. Uploads enforce size, MIME, and image-signature checks before storage.
 
-```ts
-router.patch("/clubs/:clubId/members/:userId", requirePermission(PERMISSIONS.manageClubs), requireClubRole("PRESIDENT", "ADMIN"), controller);
-// In the service, additionally assert the resource belongs to req.user's club and
-// assertOwnership(resource.ownerId, req) for user-owned resources.
-```
+## Local setup and verification
 
-Every mutating cookie-authenticated request must include a matching allowed Origin/Referer. Never trust role or permission claims from a token; load them from the database through `requireAuth`.
+1. Copy `.env.example` to `.env`; never commit `.env`.
+2. Set a random `AUTH_TOKEN_PEPPER` of at least 32 characters and configure official domains, PostgreSQL, and SMTP.
+3. Run `npm run db:generate`, then review and apply migrations in a controlled environment.
+4. Run `npm run db:seed` explicitly; startup does not mutate admin accounts.
+5. Run `npm test`, `npx tsc --noEmit`, `npm run lint:check`, and `npm run build`.
+6. For migration rehearsal, run `powershell -ExecutionPolicy Bypass -File scripts/auth-migration-rehearsal.ps1`. It uses a disposable PostgreSQL container, applies the legacy and production migrations, validates data-preserving assertions, checks seed idempotence/password preservation, and runs the disposable API integration suite.
 
-## Migration and rollback
+The migration preflight is read-only and is available at `scripts/auth-migration-preflight.sql`. Take a backup and rehearse against a copy before applying the production migration. Existing bcrypt hashes are preserved unchanged; legacy club-admin rows are recorded for explicit club assignment rather than silently granting global authority.
 
-The migration is not applied by this branch. Before applying it, run read-only preflight checks for case-insensitive email duplicates, duplicate alumni student IDs, current roles/statuses, unverified users, and legacy club-admin rows. Take a database backup, test the migration on a copy, keep the legacy columns until the backfill is verified, and document rollback through restore or a tested reverse migration. Existing bcrypt hashes must be copied to `passwordHash` unchanged.
+## Authorization rules
+
+Do not trust role or permission claims supplied by a client or token. `requireAuth` loads the current user state, then permission and club-role middleware/service checks enforce access. Every mutating endpoint must perform a resource-scope check and record security-sensitive administrative actions in the audit log.

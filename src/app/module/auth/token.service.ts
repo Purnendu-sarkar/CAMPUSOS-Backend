@@ -86,11 +86,11 @@ export const issueInvite = async (input: {
 	return raw;
 };
 
-export const consumeInvite = async (raw: string) => {
+export const consumeInvite = async (raw: string, expectedEmail?: string) => {
 	const token = await prisma.authToken.findFirst({
 		where: { tokenHash: hashToken(raw), type: AuthTokenType.INVITE, consumedAt: null },
 	});
-	if (!token || token.expiresAt <= new Date()) {
+	if (!token || token.expiresAt <= new Date() || expectedEmail && token.email !== expectedEmail.trim().toLowerCase()) {
 		throw new AppError(httpStatus.BAD_REQUEST, "Invalid or expired invitation.");
 	}
 	await prisma.authToken.update({ where: { id: token.id }, data: { consumedAt: new Date() } });
