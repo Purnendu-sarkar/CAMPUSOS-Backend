@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Your CampusOS Account Credentials</title>
+    <title>Your CampusOS Invitation</title>
     <style>
       body { font-family: Arial, sans-serif; background: #f7f7f7; color: #333; }
       .container { max-width: 520px; margin: 40px auto; background: #fff; padding: 30px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
@@ -13,14 +13,13 @@
   </head>
   <body>
     <div class="container">
-      <h2>Welcome to CampusOS, <%= name %>!</h2>
-      <p>A <strong><%= role %></strong> account has been created for you by the University Administration.</p>
+      <h2>You are invited to CampusOS</h2>
+      <p>The University Administration invited <strong><%= email %></strong> to join with the <strong><%= role %></strong> role.</p>
       <div class="box">
         <p><strong>Email:</strong> <%= email %></p>
-        <p><strong>Temporary Password:</strong> <code><%= temporaryPassword %></code></p>
-        <p><strong>Login URL:</strong> <a href="<%= loginUrl %>"><%= loginUrl %></a></p>
+        <p><strong>Accept invitation:</strong> <a href="<%= inviteUrl %>">Complete your CampusOS account</a></p>
       </div>
-      <p><strong>Important:</strong> For your security, you will be prompted to change your password immediately after logging in.</p>
+      <p>This invitation expires after 72 hours. You will choose your own password during setup.</p>
       <div class="footer">&copy; CampusOS. All rights reserved.</div>
     </div>
   </body>

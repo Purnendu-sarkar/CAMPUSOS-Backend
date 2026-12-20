@@ -31,6 +31,11 @@ SELECT u.id, CASE
   ELSE u.role::text::"Role" END
 FROM users u LEFT JOIN student_profiles sp ON sp."userId" = u.id LEFT JOIN teacher_profiles tp ON tp."userId" = u.id;
 
+CREATE TEMP TABLE "legacy_club_admins" AS
+SELECT u.id, u.email, (sp."userId" IS NOT NULL) AS has_student_profile, (tp."userId" IS NOT NULL) AS has_teacher_profile
+FROM users u LEFT JOIN student_profiles sp ON sp."userId" = u.id LEFT JOIN teacher_profiles tp ON tp."userId" = u.id
+WHERE u.role::text = 'CLUB_ADMIN';
+
 ALTER TYPE "UserStatus" RENAME TO "UserStatus_old";
 CREATE TYPE "UserStatus" AS ENUM ('PENDING_VERIFICATION', 'PENDING_APPROVAL', 'ACTIVE', 'SUSPENDED', 'DEACTIVATED', 'REJECTED');
 ALTER TABLE users ALTER COLUMN status DROP DEFAULT;
@@ -83,6 +88,11 @@ CREATE TABLE "audit_logs" (
   CONSTRAINT "audit_logs_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 CREATE INDEX "audit_logs_actorId_idx" ON "audit_logs"("actorId"); CREATE INDEX "audit_logs_target_idx" ON "audit_logs"("targetType", "targetId"); CREATE INDEX "audit_logs_createdAt_idx" ON "audit_logs"("createdAt");
+
+INSERT INTO "audit_logs" ("id", "action", "targetType", "targetId", "metadata")
+SELECT gen_random_uuid()::text, 'LEGACY_CLUB_ADMIN_REQUIRES_CLUB_ASSIGNMENT', 'USER', id,
+       jsonb_build_object('legacyRole', 'CLUB_ADMIN', 'needsClubAssignment', true, 'hasStudentProfile', has_student_profile, 'hasTeacherProfile', has_teacher_profile)
+FROM "legacy_club_admins";
 
 -- No synthetic club is created for legacy CLUB_ADMIN users. The mapping above is
 -- profile-based; the preflight output identifies those users for manual assignment.

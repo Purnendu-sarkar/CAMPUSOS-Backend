@@ -63,26 +63,23 @@ const uploadProfileImage = async (buffer : Buffer, userId : string) =>{
         ).end(buffer)
     })
 
-    const updatedUser = await prisma.user.update({
-        where: {
-            id: userId
-        },
-
-        data: {
-            imageUrl: cloudinaryResult.secure_url,
-            imagePublicId: cloudinaryResult.public_id
-        },
-
-        omit:{
-            passwordHash : true
-        }
-    })
-
-    if(currentUser?.imagePublicId && currentUser.imageUrl){
-        await cloudinary.uploader.destroy(currentUser.imagePublicId)
+    let updatedUser: { id: string; name: string; email: string; imageUrl: string | null; imagePublicId: string | null } | undefined;
+    try {
+        updatedUser = await prisma.user.update({
+            where: { id: userId },
+            data: { imageUrl: cloudinaryResult.secure_url, imagePublicId: cloudinaryResult.public_id },
+            select: { id: true, name: true, email: true, imageUrl: true, imagePublicId: true },
+        });
+    } catch (error) {
+        await cloudinary.uploader.destroy(cloudinaryResult.public_id).catch(() => undefined);
+        throw error;
     }
 
+    if(currentUser?.imagePublicId && currentUser.imageUrl){
+        await cloudinary.uploader.destroy(currentUser.imagePublicId).catch(() => undefined)
+    }
 
+    if (!updatedUser) throw new Error("Profile image update failed.");
     return updatedUser
 }
 

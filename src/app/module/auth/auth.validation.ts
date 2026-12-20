@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { Role, UserStatus } from "../../../generated/prisma/enums";
 
 const strongPasswordSchema = z
 	.string()
@@ -60,46 +59,6 @@ const GoogleLoginZodSchema = z.object({
 	idToken: z.string().min(1, "Google ID token is required."),
 });
 
-const TeacherProfileInputZodSchema = z.object({
-	employeeId: z.string().trim().optional(),
-	department: z.string().trim().min(2, "Department is required."),
-	designation: z.string().trim().min(2, "Designation is required."),
-	specialization: z.array(z.string().trim()).optional(),
-	officeRoom: z.string().trim().optional(),
-	bio: z.string().trim().optional(),
-});
-
-const AdminCreateUserZodSchema = z
-	.object({
-		name: z
-			.string()
-			.trim()
-			.min(2, "Name must be at least 2 characters long.")
-			.max(100),
-		email: z.email("Please provide a valid email address."),
-		role: z.enum([
-			Role.TEACHER,
-			Role.MODERATOR,
-			Role.ADMIN,
-		]),
-		teacherProfile: TeacherProfileInputZodSchema.optional(),
-	})
-	.refine(
-		(data) =>
-			data.role !== Role.TEACHER ||
-			(!!data.teacherProfile?.department && !!data.teacherProfile?.designation),
-		{
-			message:
-				"Teacher profile with department and designation is required when creating a TEACHER.",
-			path: ["teacherProfile"],
-		},
-	);
-
-const ReviewAlumniZodSchema = z.object({
-	status: z.enum([UserStatus.ACTIVE, UserStatus.REJECTED]),
-	reason: z.string().trim().max(500).optional(),
-});
-
 const ChangePasswordZodSchema = z.object({
 	currentPassword: z.string().min(1, "Current password is required."),
 	newPassword: strongPasswordSchema,
@@ -115,6 +74,14 @@ const ResetPasswordZodSchema = z.object({
 	newPassword: strongPasswordSchema,
 }).strict();
 
+const AcceptInviteZodSchema = z.object({
+	token: z.string().min(43),
+	email: z.email(),
+	name: z.string().trim().min(2).max(100),
+	password: strongPasswordSchema,
+	profile: z.record(z.string(), z.unknown()).optional(),
+}).strict();
+
 export const AuthValidation = {
 	StudentRegistrationZodSchema,
 	AlumniRegistrationZodSchema,
@@ -122,9 +89,8 @@ export const AuthValidation = {
 	ResendOtpZodSchema,
 	LoginZodSchema,
 	GoogleLoginZodSchema,
-	AdminCreateUserZodSchema,
-	ReviewAlumniZodSchema,
 	ChangePasswordZodSchema,
 	ForgotPasswordZodSchema,
 	ResetPasswordZodSchema,
+	AcceptInviteZodSchema,
 };
