@@ -10,7 +10,7 @@ const uploadProfileImage = catchAsync(async (req: Request, res: Response) => {
 		throw new AppError(httpStatus.BAD_REQUEST, "No file provided.");
 	}
 
-	const userId = req.user?.userId;
+	const userId = req.user?.id;
 	if (!userId) {
 		throw new AppError(httpStatus.UNAUTHORIZED, "User not authenticated.");
 	}

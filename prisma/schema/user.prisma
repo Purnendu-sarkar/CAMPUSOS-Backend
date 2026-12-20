@@ -1,26 +1,103 @@
 model User {
-  id                 String       @id @default(uuid())
-  name               String
-  email              String       @unique
-  password           String?
-  role               Role         @default(STUDENT)
-  status             UserStatus   @default(ACTIVE)
-  authProvider       AuthProvider @default(CREDENTIALS)
-  googleId           String?      @unique
-  isVerified         Boolean      @default(false)
-  needPasswordChange Boolean      @default(false)
-  imageUrl           String?
-  imagePublicId      String?
-  isDeleted          Boolean      @default(false)
-  createdAt          DateTime     @default(now())
-  updatedAt          DateTime     @updatedAt
+  id              String     @id @default(uuid())
+  name            String
+  email           String     @unique
+  passwordHash    String?
+  status          UserStatus @default(ACTIVE)
+  googleId        String?    @unique
+  emailVerifiedAt DateTime?
+  imageUrl        String?
+  imagePublicId   String?
+  isDeleted       Boolean    @default(false)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
 
-  studentProfile StudentProfile?
-  teacherProfile TeacherProfile?
-  alumniProfile  AlumniProfile?
+  studentProfile  StudentProfile?
+  teacherProfile  TeacherProfile?
+  alumniProfile   AlumniProfile?
+  roles           UserRole[]
+  sessions        Session[]
+  authTokens      AuthToken[]
+  clubMemberships ClubMember[]
+  clubsAdvised    Club[]          @relation("ClubAdvisor")
+  clubsCreated    Club[]          @relation("ClubCreator")
+  auditLogs       AuditLog[]      @relation("AuditActor")
 
-  @@index([role], name: "idx_user_role")
   @@index([status], name: "idx_user_status")
   @@index([isDeleted], name: "idx_user_isDeleted")
   @@map("users")
+}
+
+model UserRole {
+  userId      String
+  role        Role
+  grantedById String?
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, role])
+  @@index([role])
+  @@map("user_roles")
+}
+
+enum SessionRevokeReason {
+  ROTATED
+  LOGOUT
+  LOGOUT_ALL
+  PASSWORD_CHANGED
+  PASSWORD_RESET
+  ADMIN_ACTION
+  REUSE_DETECTED
+  ACCOUNT_DISABLED
+}
+
+model Session {
+  id               String               @id @default(uuid())
+  userId           String
+  refreshTokenHash String               @unique
+  familyId         String
+  rememberMe       Boolean              @default(false)
+  userAgent        String?
+  ipAddress        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  revokeReason     SessionRevokeReason?
+  replacedById     String?
+  createdAt        DateTime             @default(now())
+  lastUsedAt       DateTime?
+  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replacedBy       Session?             @relation("SessionReplacement", fields: [replacedById], references: [id])
+  replacements     Session[]            @relation("SessionReplacement")
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+enum AuthTokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+  INVITE
+}
+
+model AuthToken {
+  id           String        @id @default(uuid())
+  userId       String?
+  email        String
+  type         AuthTokenType
+  tokenHash    String        @unique
+  intendedRole Role?
+  payload      Json?
+  createdById  String?
+  expiresAt    DateTime
+  attempts     Int           @default(0)
+  consumedAt   DateTime?
+  createdAt    DateTime      @default(now())
+  user         User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email, type])
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_tokens")
 }

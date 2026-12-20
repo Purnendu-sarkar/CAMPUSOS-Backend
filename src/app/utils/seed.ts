@@ -15,29 +15,27 @@ export const seedSuperAdmin = async () => {
 			);
 		}
 
-		const saltRounds = Number(config.bcrypt_salt_rounds) || 10;
-		const hashedPassword = await bcrypt.hash(password, saltRounds);
+		const hashedPassword = await bcrypt.hash(password, 12);
 
 		const superAdmin = await prisma.user.upsert({
 			where: { email },
 			update: {
-				role: Role.UNIVERSITY_ADMIN,
-				isVerified: true,
+				emailVerifiedAt: new Date(),
 				status: UserStatus.ACTIVE,
-				needPasswordChange: false,
 			},
 			create: {
 				name,
 				email,
-				password: hashedPassword,
-				role: Role.UNIVERSITY_ADMIN,
+				passwordHash: hashedPassword,
 				status: UserStatus.ACTIVE,
-				isVerified: true,
-				needPasswordChange: false,
+				emailVerifiedAt: new Date(),
+				roles: { create: { role: Role.ADMIN } },
 			},
-			omit: {
-				password: true,
-			},
+		});
+		await prisma.userRole.upsert({
+			where: { userId_role: { userId: superAdmin.id, role: Role.ADMIN } },
+			update: {},
+			create: { userId: superAdmin.id, role: Role.ADMIN },
 		});
 
 		console.log("University Admin Synced:", superAdmin.email);

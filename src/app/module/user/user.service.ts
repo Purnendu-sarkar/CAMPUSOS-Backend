@@ -74,7 +74,7 @@ const uploadProfileImage = async (buffer : Buffer, userId : string) =>{
         },
 
         omit:{
-            password : true
+            passwordHash : true
         }
     })
 

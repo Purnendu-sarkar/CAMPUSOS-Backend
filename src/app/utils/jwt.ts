@@ -1,10 +1,6 @@
 import jwt, { type JwtPayload, type SignOptions } from "jsonwebtoken";
 
-const createToken = (
-	payload: JwtPayload,
-	secret: string,
-	expiresIn: SignOptions,
-) => {
+const createToken = (payload: JwtPayload, secret: string, expiresIn: SignOptions["expiresIn"]) => {
 	const token = jwt.sign(payload, secret, {
 		expiresIn,
 	} as SignOptions);
@@ -19,11 +15,11 @@ const verifyToken = (token: string, secret: string) => {
 			success: true,
 			data: verifiedToken,
 		};
-	} catch (error: any) {
-		console.log("Token verification failed:", error);
+	} catch (error: unknown) {
+		const message = error instanceof Error ? error.message : "Invalid token";
 		return {
 			success: false,
-			error: error.message,
+			error: message,
 		};
 	}
 };
