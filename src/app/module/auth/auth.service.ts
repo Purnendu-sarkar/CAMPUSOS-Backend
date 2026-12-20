@@ -1,5 +1,4 @@
 import bcrypt from "bcryptjs";
-import crypto from "node:crypto";
 import ejs from "ejs";
 import type { TokenPayload } from "google-auth-library";
 import httpStatus from "http-status";
@@ -89,7 +88,7 @@ const resendOtp = async (payload: { email: string; purpose?: "EMAIL_VERIFICATION
 const loginUser = async (payload: ILoginUserPayload & { rememberMe?: boolean }, meta?: { userAgent?: string; ipAddress?: string }) => {
 	const email = payload.email.trim().toLowerCase();
 	const user = await prisma.user.findUnique({ where: { email }, include: { roles: true } });
-	if (!user || !user.passwordHash) throw new AppError(httpStatus.UNAUTHORIZED, "Invalid email or password.");
+	if (!user?.passwordHash) throw new AppError(httpStatus.UNAUTHORIZED, "Invalid email or password.");
 	assertCanLogin(user);
 	if (!(await bcrypt.compare(payload.password, user.passwordHash))) throw new AppError(httpStatus.UNAUTHORIZED, "Invalid email or password.");
 	return createAuthResult(user.id, Boolean(payload.rememberMe), meta);
@@ -118,7 +117,7 @@ const googleLogin = async (payload: IGoogleLoginPayload, meta?: { userAgent?: st
 
 const refreshToken = async (token: string, meta?: { userAgent?: string; ipAddress?: string }) => {
 	const rotated = await rotateRefresh(token, meta);
-	return { accessToken: accessTokenFor(rotated.session.userId, rotated.session.id), refreshToken: rotated.refreshToken };
+	return { accessToken: accessTokenFor(rotated.session.userId, rotated.session.id), refreshToken: rotated.refreshToken, rememberMe: rotated.session.rememberMe };
 };
 
 const getMe = async (userId: string) => {
@@ -137,7 +136,7 @@ const changePassword = async (userId: string, sessionId: string, payload: IChang
 
 const forgotPassword = async (payload: IForgotPasswordPayload) => {
 	const user = await prisma.user.findUnique({ where: { email: payload.email.trim().toLowerCase() } });
-	if (user && user.emailVerifiedAt && user.status === UserStatus.ACTIVE) {
+	if (user?.emailVerifiedAt && user.status === UserStatus.ACTIVE) {
 		const otp = await issueOtp({ userId: user.id, email: user.email, type: "PASSWORD_RESET" });
 		await sendMail(user.email, "CampusOS Password Reset OTP", "forgot-password.ejs", { name: user.name, otp: otp.raw, expirationMinutes: 10 });
 	}
