@@ -2,25 +2,34 @@ enum Role {
   STUDENT
   TEACHER
   ALUMNI
-  CLUB_ADMIN
   MODERATOR
-  UNIVERSITY_ADMIN
+  ADMIN
 }
 
 enum UserStatus {
-  ACTIVE
+  PENDING_VERIFICATION
   PENDING_APPROVAL
+  ACTIVE
   SUSPENDED
-  BLOCKED
-}
-
-enum AuthProvider {
-  CREDENTIALS
-  GOOGLE
+  DEACTIVATED
+  REJECTED
 }
 
 enum Gender {
   MALE
   FEMALE
   OTHER
+}
+
+enum ClubStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REJECTED
+}
+
+enum ClubRole {
+  PRESIDENT
+  ADMIN
+  MEMBER
 }

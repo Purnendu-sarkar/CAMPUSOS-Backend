@@ -1,143 +1,75 @@
 import type { NextFunction, Request, Response } from "express";
 import httpStatus from "http-status";
-import type { JwtPayload } from "jsonwebtoken";
-import { type Role, UserStatus } from "../../generated/prisma/enums";
+import { UserStatus, type Role } from "../../generated/prisma/enums";
 import config from "../config";
 import { AppError } from "../errors/AppError";
 import { prisma } from "../lib/prisma";
-import { catchAsync } from "../utils/catchAsync";
+import { getEffectivePermissions, type GlobalRole, type Permission } from "../module/auth/auth.constants";
 import { jwtUtils } from "../utils/jwt";
 
 declare global {
 	namespace Express {
 		interface Request {
-			user?: {
-				email: string;
-				name: string;
-				userId: string;
-				role: Role;
-			};
+			user?: { id: string; email: string; name: string; roles: GlobalRole[]; permissions: Permission[]; status: UserStatus; sessionId: string };
 		}
 	}
 }
 
-interface IAuthOptions {
-	allowPendingApproval?: boolean;
-}
+const createAuthMiddleware = (allowPending = false) => async (req: Request, _res: Response, next: NextFunction) => {
+	try {
+		const token = req.cookies?.accessToken;
+		if (!token) throw new AppError(httpStatus.UNAUTHORIZED, "Authentication required.");
+		const verified = jwtUtils.verifyToken(token, config.jwt_access_secret);
+		if (!verified.success || !verified.data || typeof verified.data !== "object") throw new AppError(httpStatus.UNAUTHORIZED, "Authentication required.");
+		const payload = verified.data as { sub?: string; sid?: string };
+		if (!payload.sub || !payload.sid) throw new AppError(httpStatus.UNAUTHORIZED, "Authentication required.");
+		const session = await prisma.session.findUnique({ where: { id: payload.sid }, include: { user: { include: { roles: true } } } });
+		if (!session || session.revokedAt || session.expiresAt <= new Date() || session.user.isDeleted) throw new AppError(httpStatus.UNAUTHORIZED, "Authentication required.");
+		const user = session.user;
+		const roles = user.roles.map((item) => item.role as GlobalRole);
+		if (user.status !== UserStatus.ACTIVE && !(allowPending && user.status === UserStatus.PENDING_APPROVAL)) throw new AppError(httpStatus.FORBIDDEN, "Account is not active.");
+		req.user = { id: user.id, email: user.email, name: user.name, roles, permissions: getEffectivePermissions(roles), status: user.status, sessionId: session.id };
+		next();
+	} catch (error) {
+		next(error);
+	}
+};
 
-const createAuthMiddleware = (
-	requiredRoles: Role[],
-	options: IAuthOptions = {},
-) => {
-	return catchAsync(async (req: Request, _res: Response, next: NextFunction) => {
-		const token = req.cookies?.accessToken
-			? req.cookies.accessToken
-			: req.headers.authorization?.startsWith("Bearer ")
-				? req.headers.authorization.split(" ")[1]
-				: req.headers.authorization;
-
-		if (!token) {
-			throw new AppError(
-				httpStatus.UNAUTHORIZED,
-				"You are not logged in. Please log in to access this resource.",
-			);
-		}
-
-		const verifiedToken = jwtUtils.verifyToken(token, config.jwt_access_secret);
-
-		if (!verifiedToken.success || !verifiedToken.data) {
-			throw new AppError(
-				httpStatus.UNAUTHORIZED,
-				verifiedToken.error || "Invalid or expired token.",
-			);
-		}
-
-		const { email, userId, role } = verifiedToken.data as JwtPayload;
-
-		if (requiredRoles.length && !requiredRoles.includes(role)) {
-			throw new AppError(
-				httpStatus.FORBIDDEN,
-				"Forbidden. You do not have permission to access this resource.",
-			);
-		}
-
-		const user = await prisma.user.findUnique({
-			where: { id: userId },
-			select: {
-				id: true,
-				email: true,
-				name: true,
-				role: true,
-				status: true,
-				isVerified: true,
-				isDeleted: true,
-			},
-		});
-
-		if (!user || user.isDeleted) {
-			throw new AppError(
-				httpStatus.UNAUTHORIZED,
-				"User account not found. Please log in again.",
-			);
-		}
-
-		if (user.role !== role || user.email !== email) {
-			throw new AppError(
-				httpStatus.UNAUTHORIZED,
-				"Session mismatch. Please log in again.",
-			);
-		}
-
-		if (!user.isVerified) {
-			throw new AppError(
-				httpStatus.FORBIDDEN,
-				"Please verify your email before accessing this resource.",
-			);
-		}
-
-		if (
-			user.status === UserStatus.BLOCKED ||
-			user.status === UserStatus.SUSPENDED
-		) {
-			throw new AppError(
-				httpStatus.FORBIDDEN,
-				`Your account is ${user.status.toLowerCase()}. Please contact administration.`,
-			);
-		}
-
-		if (
-			user.status === UserStatus.PENDING_APPROVAL &&
-			!options.allowPendingApproval
-		) {
-			throw new AppError(
-				httpStatus.FORBIDDEN,
-				"Your account is pending University Admin approval.",
-			);
-		}
-
-		if (
-			user.status !== UserStatus.ACTIVE &&
-			!(user.status === UserStatus.PENDING_APPROVAL && options.allowPendingApproval)
-		) {
-			throw new AppError(
-				httpStatus.FORBIDDEN,
-				"Account is not active.",
-			);
-		}
-
-		req.user = {
-			email: user.email,
-			name: user.name,
-			userId: user.id,
-			role: user.role,
-		};
-
+export const requireAuth = createAuthMiddleware(false);
+export const requireAuthAllowPending = createAuthMiddleware(true);
+export const auth = (...requiredRoles: Role[]) => async (req: Request, res: Response, next: NextFunction) => {
+	await requireAuth(req, res, (error?: unknown) => {
+		if (error) return next(error);
+		if (!req.user || !requiredRoles.some((role) => req.user?.roles.includes(role as GlobalRole))) return next(new AppError(httpStatus.FORBIDDEN, "Forbidden."));
+		next();
+	});
+};
+export const requireRole = (...roles: GlobalRole[]) => auth(...(roles as Role[]));
+export const requirePermission = (...permissions: Permission[]) => async (req: Request, res: Response, next: NextFunction) => {
+	await requireAuth(req, res, (error?: unknown) => {
+		if (error) return next(error);
+		if (!req.user || !permissions.every((permission) => req.user?.permissions.includes(permission))) return next(new AppError(httpStatus.FORBIDDEN, "Forbidden."));
+		next();
+	});
+};
+export const requireClubRole = (...roles: ("PRESIDENT" | "ADMIN" | "MEMBER")[]) => async (req: Request, res: Response, next: NextFunction) => {
+	await requireAuth(req, res, async (error?: unknown) => {
+		if (error) return next(error);
+		const clubId = req.params.clubId as string;
+		if (!req.user || !clubId) return next(new AppError(httpStatus.FORBIDDEN, "Club scope is required."));
+		const membership = await prisma.clubMember.findUnique({ where: { clubId_userId: { clubId, userId: req.user.id } } });
+		if (!membership || !roles.includes(membership.role)) return next(new AppError(httpStatus.FORBIDDEN, "Forbidden."));
+		next();
+	});
+};
+export const authAllowPending = (...roles: Role[]) => async (req: Request, res: Response, next: NextFunction) => {
+	await requireAuthAllowPending(req, res, (error?: unknown) => {
+		if (error) return next(error);
+		if (roles.length && (!req.user || !roles.some((role) => req.user?.roles.includes(role as GlobalRole)))) return next(new AppError(httpStatus.FORBIDDEN, "Forbidden."));
 		next();
 	});
 };
 
-export const auth = (...requiredRoles: Role[]) =>
-	createAuthMiddleware(requiredRoles);
-
-export const authAllowPending = (...requiredRoles: Role[]) =>
-	createAuthMiddleware(requiredRoles, { allowPendingApproval: true });
+export const assertOwnership = (ownerId: string, req: Request) => {
+	if (!req.user || (ownerId !== req.user.id && !req.user.roles.includes("ADMIN"))) throw new AppError(httpStatus.FORBIDDEN, "Forbidden.");
+};

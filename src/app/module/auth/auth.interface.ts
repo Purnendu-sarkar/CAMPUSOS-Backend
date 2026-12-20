@@ -36,7 +36,7 @@ export interface IVerifyEmailPayload {
 
 export interface IResendOtpPayload {
 	email: string;
-	type?: "REGISTRATION" | "FORGOT_PASSWORD";
+	purpose?: "EMAIL_VERIFICATION" | "PASSWORD_RESET";
 }
 
 export interface ILoginUserPayload {
@@ -60,7 +60,7 @@ export interface ITeacherProfileInput {
 export interface IAdminCreateUserPayload {
 	name: string;
 	email: string;
-	role: "TEACHER" | "CLUB_ADMIN" | "MODERATOR" | "UNIVERSITY_ADMIN";
+	role: "TEACHER" | "MODERATOR" | "ADMIN";
 	teacherProfile?: ITeacherProfileInput;
 }
 
@@ -80,7 +80,7 @@ export interface IAdminUsersQuery {
 }
 
 export interface IChangePasswordPayload {
-	oldPassword: string;
+	currentPassword: string;
 	newPassword: string;
 }
 

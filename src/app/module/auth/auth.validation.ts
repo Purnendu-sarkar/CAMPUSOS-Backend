@@ -3,14 +3,8 @@ import { Role, UserStatus } from "../../../generated/prisma/enums";
 
 const strongPasswordSchema = z
 	.string()
-	.min(8, "Password must be at least 8 characters long.")
-	.regex(/[a-z]/, "Password must contain at least 1 lowercase letter.")
-	.regex(/[A-Z]/, "Password must contain at least 1 uppercase letter.")
-	.regex(/[0-9]/, "Password must contain at least 1 number.")
-	.regex(
-		/[^A-Za-z0-9]/,
-		"Password must contain at least 1 special character.",
-	);
+	.min(10, "Password must be at least 10 characters long.")
+	.refine((value) => Buffer.byteLength(value, "utf8") <= 72, "Password must be at most 72 bytes long.");
 
 const StudentRegistrationZodSchema = z.object({
 	name: z
@@ -24,7 +18,7 @@ const StudentRegistrationZodSchema = z.object({
 	department: z.string().trim().min(2, "Department is required."),
 	batch: z.string().trim().min(1, "Batch is required."),
 	semester: z.string().trim().optional(),
-});
+}).strict();
 
 const AlumniRegistrationZodSchema = z.object({
 	name: z
@@ -44,22 +38,23 @@ const AlumniRegistrationZodSchema = z.object({
 	currentCompany: z.string().trim().optional(),
 	designation: z.string().trim().optional(),
 	linkedinUrl: z.url("LinkedIn URL must be valid.").optional().or(z.literal("")),
-});
+}).strict();
 
 const VerifyEmailZodSchema = z.object({
 	email: z.email("Please provide a valid email address."),
-	otp: z.string().trim().length(6, "OTP must be 6 digits."),
-});
+	otp: z.string().trim().regex(/^\d{6}$/, "OTP must be 6 digits."),
+}).strict();
 
 const ResendOtpZodSchema = z.object({
 	email: z.email("Please provide a valid email address."),
-	type: z.enum(["REGISTRATION", "FORGOT_PASSWORD"]).optional(),
-});
+	purpose: z.enum(["EMAIL_VERIFICATION", "PASSWORD_RESET"]).optional(),
+}).strict();
 
 const LoginZodSchema = z.object({
 	email: z.email("Please provide a valid email address."),
 	password: z.string().min(1, "Password is required."),
-});
+	rememberMe: z.boolean().optional(),
+}).strict();
 
 const GoogleLoginZodSchema = z.object({
 	idToken: z.string().min(1, "Google ID token is required."),
@@ -84,9 +79,8 @@ const AdminCreateUserZodSchema = z
 		email: z.email("Please provide a valid email address."),
 		role: z.enum([
 			Role.TEACHER,
-			Role.CLUB_ADMIN,
 			Role.MODERATOR,
-			Role.UNIVERSITY_ADMIN,
+			Role.ADMIN,
 		]),
 		teacherProfile: TeacherProfileInputZodSchema.optional(),
 	})
@@ -102,14 +96,14 @@ const AdminCreateUserZodSchema = z
 	);
 
 const ReviewAlumniZodSchema = z.object({
-	status: z.enum([UserStatus.ACTIVE, UserStatus.BLOCKED]),
+	status: z.enum([UserStatus.ACTIVE, UserStatus.REJECTED]),
 	reason: z.string().trim().max(500).optional(),
 });
 
 const ChangePasswordZodSchema = z.object({
-	oldPassword: z.string().min(1, "Current password is required."),
+	currentPassword: z.string().min(1, "Current password is required."),
 	newPassword: strongPasswordSchema,
-});
+}).strict();
 
 const ForgotPasswordZodSchema = z.object({
 	email: z.email("Please provide a valid email address."),
@@ -119,7 +113,7 @@ const ResetPasswordZodSchema = z.object({
 	email: z.email("Please provide a valid email address."),
 	otp: z.string().trim().length(6, "OTP must be 6 digits."),
 	newPassword: strongPasswordSchema,
-});
+}).strict();
 
 export const AuthValidation = {
 	StudentRegistrationZodSchema,

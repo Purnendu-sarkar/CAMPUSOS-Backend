@@ -44,7 +44,7 @@ model TeacherProfile {
 model AlumniProfile {
   id                       String    @id @default(uuid())
   userId                   String    @unique
-  studentId                String?
+  studentId                String?   @unique
   department               String
   graduationYear           Int
   currentCompany           String?
@@ -65,4 +65,53 @@ model AlumniProfile {
   @@index([graduationYear], name: "idx_alumni_graduationYear")
   @@index([isAvailableForMentorship], name: "idx_alumni_mentorship")
   @@map("alumni_profiles")
+}
+
+model Club {
+  id          String       @id @default(uuid())
+  name        String
+  slug        String       @unique
+  description String?
+  status      ClubStatus   @default(PENDING)
+  advisorId   String?
+  createdById String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  advisor     User?        @relation("ClubAdvisor", fields: [advisorId], references: [id], onDelete: SetNull)
+  creator     User         @relation("ClubCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  members     ClubMember[]
+
+  @@index([status])
+  @@index([advisorId])
+  @@map("clubs")
+}
+
+model ClubMember {
+  clubId    String
+  userId    String
+  role      ClubRole @default(MEMBER)
+  createdAt DateTime @default(now())
+  club      Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([clubId, userId])
+  @@index([userId])
+  @@map("club_members")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  action     String
+  targetType String
+  targetId   String?
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([targetType, targetId])
+  @@index([createdAt])
+  @@map("audit_logs")
 }
