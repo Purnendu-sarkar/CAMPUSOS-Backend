@@ -18,9 +18,18 @@ export const issueOtp = async (input: {
 	type: "EMAIL_VERIFICATION" | "PASSWORD_RESET";
 }) => {
 	const type = input.type === "EMAIL_VERIFICATION" ? AuthTokenType.EMAIL_VERIFICATION : AuthTokenType.PASSWORD_RESET;
+	const now = new Date();
+	const recent = await prisma.authToken.count({
+		where: { email: input.email, type, createdAt: { gte: new Date(now.getTime() - 60 * 60 * 1000) } },
+	});
+	if (recent >= AUTH_LIFETIMES.maxOtpResendsPerHour) throw new AppError(httpStatus.TOO_MANY_REQUESTS, "Please try again later.");
+	const latest = await prisma.authToken.findFirst({ where: { email: input.email, type }, orderBy: { createdAt: "desc" } });
+	if (latest && latest.createdAt.getTime() > now.getTime() - AUTH_LIFETIMES.otpCooldownSeconds * 1000) {
+		throw new AppError(httpStatus.TOO_MANY_REQUESTS, "Please wait before requesting another code.");
+	}
 	const raw = crypto.randomInt(100000, 1000000).toString();
 	const tokenHash = hashToken(raw);
-	const expiresAt = new Date(Date.now() + AUTH_LIFETIMES.otpSeconds * 1000);
+	const expiresAt = new Date(now.getTime() + AUTH_LIFETIMES.otpSeconds * 1000);
 	await prisma.authToken.updateMany({
 		where: { email: input.email, type, consumedAt: null },
 		data: { consumedAt: new Date() },
