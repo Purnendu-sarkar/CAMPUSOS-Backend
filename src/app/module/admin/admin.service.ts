@@ -18,7 +18,7 @@ const DISABLING_STATUSES: readonly UserStatus[] = [UserStatus.SUSPENDED, UserSta
 const audit = (tx: Prisma.TransactionClient, input: AuditInput) => tx.auditLog.create({ data: input });
 const sendStatusEmail = async (email: string, name: string, status: UserStatus) => {
 	try {
-		const html = await ejs.renderFile(path.join(process.cwd(), "src/app/templates", "alumni-review-email.ejs"), { name, status });
+		const html = await ejs.renderFile(path.join(process.cwd(), "src/app/templates", "alumni-review-email.ejs"), { name, status, approved: status === UserStatus.ACTIVE });
 		await transporter.sendMail({ from: config.email_sender, to: email, subject: "CampusOS account status updated", html });
 	} catch (error) {
 		console.error("Admin status email delivery failed:", error instanceof Error ? error.message : "unknown error");
@@ -69,7 +69,7 @@ export const getUserDetail = async (userId: string) => {
 export const changeStatus = async (userId: string, targetStatus: UserStatus, reason: string | undefined, actor: Actor) => {
 	const target = await prisma.user.findUnique({ where: { id: userId }, include: { roles: true } });
 	if (!target || target.isDeleted) throw new AppError(httpStatus.NOT_FOUND, "User not found.");
-	if (!target.emailVerifiedAt || target.status !== UserStatus.ACTIVE) throw new AppError(httpStatus.BAD_REQUEST, "Only verified ACTIVE users can receive an additional role.");
+	if (!target.emailVerifiedAt) throw new AppError(httpStatus.BAD_REQUEST, "Only verified users can receive a status change.");
 	if (!isAllowedStatusTransition(target.status, targetStatus)) throw new AppError(httpStatus.CONFLICT, `Invalid status transition from ${target.status} to ${targetStatus}.`);
 	assertSelfDisabling(actor.id, userId, targetStatus);
 	if (DISABLING_STATUSES.includes(targetStatus)) await assertNotLastAdmin(userId);

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { rateLimit } from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import type { Request } from "express";
 import { AUTH_RATE_LIMITS } from "../module/auth/auth.constants";
 
@@ -13,6 +13,6 @@ export const createAuthRateLimiter = (policy: keyof typeof AUTH_RATE_LIMITS, inc
 	max: AUTH_RATE_LIMITS[policy].max,
 	standardHeaders: true,
 	legacyHeaders: false,
-	keyGenerator: (req) => `${req.ip ?? "unknown"}:${includeEmail ? emailKey(req) : "ip"}`,
+	keyGenerator: (req) => `${ipKeyGenerator(req.ip ?? "unknown")}:${includeEmail ? emailKey(req) : "ip"}`,
 	message: { success: false, statusCode: 429, message: "Too many requests. Please try again later." },
 });
