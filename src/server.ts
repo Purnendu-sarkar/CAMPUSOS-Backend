@@ -10,8 +10,16 @@ const main = async () => {
 		await prisma.$connect();
 		console.log("Connected to the database successfully.");
 
-		await transporter.verify();
-		console.log("Nodemailer Connected Successfully.");
+		if (config.smtp_user && config.smtp_password && config.email_sender) {
+			try {
+				await transporter.verify();
+				console.log("Nodemailer Connected Successfully.");
+			} catch {
+				console.warn("SMTP is configured but unavailable; email delivery will be attempted and failures will be logged.");
+			}
+		} else {
+			console.warn("SMTP is not configured; email delivery is disabled for this local startup.");
+		}
 		app.listen(PORT, () => {
 			console.log(`Server is running on port ${PORT}`);
 		});

@@ -46,7 +46,7 @@ const registerStudent = async (payload: IRegisterStudentPayload) => {
 	if (await prisma.studentProfile.findUnique({ where: { studentId: payload.studentId.trim() } })) throw new AppError(httpStatus.CONFLICT, "Registration could not be completed.");
 	const user = await prisma.user.create({ data: { name: payload.name.trim(), email, passwordHash: await hashPassword(payload.password), status: UserStatus.PENDING_VERIFICATION, studentProfile: { create: { studentId: payload.studentId.trim(), department: payload.department.trim(), batch: payload.batch.trim(), semester: payload.semester?.trim() } }, roles: { create: { role: Role.STUDENT } } } });
 	const otp = await issueOtp({ userId: user.id, email, type: "EMAIL_VERIFICATION" });
-	await sendMail(email, "CampusOS Email Verification", "registration-user-otp.ejs", { name: user.name, otp: otp.raw, expirationMinutes: 10 });
+	await sendMail(email, "CampusOS Email Verification", "registration-user-otp.ejs", { name: user.name, email, otp: otp.raw, expirationMinutes: 10 });
 };
 
 const registerAlumni = async (payload: IRegisterAlumniPayload) => {
@@ -55,7 +55,7 @@ const registerAlumni = async (payload: IRegisterAlumniPayload) => {
 	if (await prisma.user.findUnique({ where: { email } })) throw new AppError(httpStatus.CONFLICT, "Registration could not be completed.");
 	const user = await prisma.user.create({ data: { name: payload.name.trim(), email, passwordHash: await hashPassword(payload.password), status: UserStatus.PENDING_VERIFICATION, alumniProfile: { create: { department: payload.department.trim(), graduationYear: Number(payload.graduationYear), studentId: payload.studentId?.trim(), currentCompany: payload.currentCompany?.trim(), designation: payload.designation?.trim(), linkedinUrl: payload.linkedinUrl?.trim() } }, roles: { create: { role: Role.ALUMNI } } } });
 	const otp = await issueOtp({ userId: user.id, email, type: "EMAIL_VERIFICATION" });
-	await sendMail(email, "CampusOS Email Verification", "registration-user-otp.ejs", { name: user.name, otp: otp.raw, expirationMinutes: 10 });
+	await sendMail(email, "CampusOS Email Verification", "registration-user-otp.ejs", { name: user.name, email, otp: otp.raw, expirationMinutes: 10 });
 };
 
 const verifyEmail = async (payload: IVerifyEmailPayload, meta?: { userAgent?: string; ipAddress?: string }) => {
@@ -77,7 +77,7 @@ const resendOtp = async (payload: { email: string; purpose?: "EMAIL_VERIFICATION
 	try {
 		if (user && (payload.purpose ?? "EMAIL_VERIFICATION") === "EMAIL_VERIFICATION" && !user.emailVerifiedAt) {
 			const otp = await issueOtp({ userId: user.id, email, type: "EMAIL_VERIFICATION" });
-			await sendMail(email, "CampusOS Email Verification", "registration-user-otp.ejs", { name: user.name, otp: otp.raw, expirationMinutes: 10 });
+			await sendMail(email, "CampusOS Email Verification", "registration-user-otp.ejs", { name: user.name, email, otp: otp.raw, expirationMinutes: 10 });
 		} else if (user && payload.purpose === "PASSWORD_RESET") {
 			const otp = await issueOtp({ userId: user.id, email, type: "PASSWORD_RESET" });
 			await sendMail(email, "CampusOS Password Reset OTP", "forgot-password.ejs", { name: user.name, otp: otp.raw, expirationMinutes: 10 });

@@ -2,6 +2,12 @@ $ErrorActionPreference = "Stop"
 $container = "campusos-auth-rehearsal-20261220"
 $port = 55432
 $databasePassword = [guid]::NewGuid().ToString("N")
+$backendProcess = $null
+$frontendProcess = $null
+$backendLog = [IO.Path]::GetTempFileName()
+$backendErrorLog = [IO.Path]::GetTempFileName()
+$frontendLog = [IO.Path]::GetTempFileName()
+$frontendErrorLog = [IO.Path]::GetTempFileName()
 
 function Invoke-DbSql([string]$sql, [switch]$Scalar) {
 	$output = $sql | docker exec -i $container psql -U postgres -d campusos -v ON_ERROR_STOP=1 -tA
@@ -21,15 +27,19 @@ $preflight = Join-Path $PSScriptRoot "auth-migration-preflight.sql"
 
 $existing = docker ps -aq --filter "name=^$container$"
 if ($existing) { docker rm -f $container | Out-Null }
+Start-Sleep -Seconds 2
 docker run -d --name $container -e "POSTGRES_PASSWORD=$databasePassword" -e "POSTGRES_DB=campusos" -p "${port}:5432" postgres:16 | Out-Null
 try {
 	$ready = $false
+	$consecutiveReady = 0
 	for ($attempt = 0; $attempt -lt 45; $attempt++) {
 		docker exec $container pg_isready -U postgres -d campusos *> $null
-		if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+		if ($LASTEXITCODE -eq 0) { $consecutiveReady++ } else { $consecutiveReady = 0 }
+		if ($consecutiveReady -ge 2) { $ready = $true; break }
 		Start-Sleep -Seconds 1
 	}
 	if (-not $ready) { throw "Disposable PostgreSQL did not become ready." }
+	Start-Sleep -Seconds 2
 
 	Get-Content -Raw $oldMigration | docker exec -i $container psql -U postgres -d campusos -v ON_ERROR_STOP=1 | Out-Null
 	$fixturePassword = "RehearsalPassword-Only-123"
@@ -84,8 +94,52 @@ INSERT INTO teacher_profiles (id,"userId","employeeId",department,designation,sp
 	npm test | Out-Null
 	if ($LASTEXITCODE -ne 0) { throw "Disposable API integration suite failed." }
 	Write-Host "PASS disposable API integration suite"
+	$env:PORT = "5000"
+	$env:SMTP_USER = ""
+	$env:SMTP_PASSWORD = ""
+	$env:EMAIL_SENDER = "rehearsal@example.invalid"
+	$env:CLOUDINARY_CLOUD_NAME = ""
+	$env:CLOUDINARY_API_KEY = ""
+	$env:CLOUDINARY_API_SECRET = ""
+	$backendProcess = Start-Process -FilePath "npm.cmd" -ArgumentList @("run", "start") -WorkingDirectory (Join-Path $PSScriptRoot "..") -RedirectStandardOutput $backendLog -RedirectStandardError $backendErrorLog -PassThru -WindowStyle Hidden
+	$backendReady = $false
+	for ($attempt = 0; $attempt -lt 30; $attempt++) {
+		try { Invoke-RestMethod -Uri "http://localhost:5000/" -TimeoutSec 2 | Out-Null; $backendReady = $true; break } catch { Start-Sleep -Seconds 1 }
+	}
+	if (-not $backendReady) { throw "Backend did not start against the disposable database." }
+	Write-Host "PASS backend startup smoke"
+	$frontendPath = Join-Path $PSScriptRoot "..\..\CAMPUSOS-Frontend"
+	$env:BACKEND_API_URL = "http://localhost:5000"
+	Push-Location $frontendPath
+	try { npm.cmd run build | Out-Null; if ($LASTEXITCODE -ne 0) { throw "Frontend build failed for rewrite smoke." } } finally { Pop-Location }
+	$frontendProcess = Start-Process -FilePath "npx.cmd" -ArgumentList @("next", "start", "-p", "3000") -WorkingDirectory $frontendPath -RedirectStandardOutput $frontendLog -RedirectStandardError $frontendErrorLog -PassThru -WindowStyle Hidden
+	$frontendReady = $false
+	for ($attempt = 0; $attempt -lt 30; $attempt++) {
+		cmd.exe /c "curl.exe -fsS --max-time 2 http://localhost:3000/login >nul 2>&1"
+		if ($LASTEXITCODE -eq 0) { $frontendReady = $true; break }
+		Start-Sleep -Seconds 1
+	}
+	if (-not $frontendReady) { Get-Content -LiteralPath $frontendLog, $frontendErrorLog -ErrorAction SilentlyContinue; throw "Frontend did not start for rewrite smoke." }
+	$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+	$loginBody = @{ email = "rehearsal-admin@example.invalid"; password = "RehearsalPassword-Only-Local-123" } | ConvertTo-Json
+	$login = Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/v1/auth/login" -WebSession $session -ContentType "application/json" -Body $loginBody
+	if (-not $login.success) { throw "Frontend rewrite admin login failed." }
+	$me = Invoke-RestMethod -Method Get -Uri "http://localhost:3000/api/v1/auth/me" -WebSession $session
+	if ($me.data.roles -notcontains "ADMIN") { throw "Frontend rewrite /auth/me did not return ADMIN." }
+	$smokeEmail = "smoke-$([guid]::NewGuid().ToString('N'))@example.com"
+	$registerBody = @{ name = "Smoke Pending"; email = $smokeEmail; password = "SmokePassword-123"; studentId = "SMOKE-$([guid]::NewGuid().ToString('N').Substring(0,8))"; department = "CSE"; batch = "2026" } | ConvertTo-Json
+	Invoke-RestMethod -Method Post -Uri "http://localhost:5000/api/v1/auth/register/student" -ContentType "application/json" -Body $registerBody | Out-Null
+	$smokeUserId = Invoke-DbSql "SELECT id FROM users WHERE email = '$smokeEmail';" -Scalar
+	Invoke-DbSql "UPDATE users SET ""emailVerifiedAt"" = NOW(), status = 'PENDING_APPROVAL' WHERE id = '$smokeUserId';" | Out-Null
+	$approve = Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/v1/admin/users/$smokeUserId/approve" -WebSession $session -ContentType "application/json" -Body '{}'
+	if ($approve.data.status -ne "ACTIVE") { throw "Frontend rewrite admin approval failed." }
+	Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/v1/auth/logout" -WebSession $session | Out-Null
+	Write-Host "PASS frontend rewrite smoke: login, auth/me, approve, logout"
 	Write-Host "REHEARSAL_COMPLETED"
 }
 finally {
+	if ($frontendProcess) { try { taskkill.exe /PID $frontendProcess.Id /T /F *> $null } catch {} }
+	if ($backendProcess) { try { taskkill.exe /PID $backendProcess.Id /T /F *> $null } catch {} }
+	Remove-Item -LiteralPath $backendLog, $backendErrorLog, $frontendLog, $frontendErrorLog -Force -ErrorAction SilentlyContinue
 	docker rm -f $container | Out-Null
 }

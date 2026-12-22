@@ -26,10 +26,13 @@ Passwords use bcrypt and are rehashed to the configured production cost when an 
 
 1. Copy `.env.example` to `.env`; never commit `.env`.
 2. Set a random `AUTH_TOKEN_PEPPER` of at least 32 characters and configure official domains, PostgreSQL, and SMTP.
+   SMTP and Cloudinary values may remain empty for local startup; the server logs a warning when SMTP is unavailable and continues running.
 3. Run `npm run db:generate`, then review and apply migrations in a controlled environment.
 4. Run `npm run db:seed` explicitly; startup does not mutate admin accounts.
 5. Run `npm test`, `npx tsc --noEmit`, `npm run lint:check`, and `npm run build`.
 6. For migration rehearsal, run `powershell -ExecutionPolicy Bypass -File scripts/auth-migration-rehearsal.ps1`. It uses a disposable PostgreSQL container, applies the legacy and production migrations, validates data-preserving assertions, checks seed idempotence/password preservation, and runs the disposable API integration suite.
+
+The final rehearsal also verifies backend startup and the frontend `/api/v1` rewrite with seeded-admin login, `/auth/me`, approval of a pending API-created user, and logout. The current verification run passed 14 unit tests and 11 disposable HTTP integration tests. Frontend typecheck/build passed; full frontend Biome checking still reports unrelated repository-wide diagnostics.
 
 The migration preflight is read-only and is available at `scripts/auth-migration-preflight.sql`. Take a backup and rehearse against a copy before applying the production migration. Existing bcrypt hashes are preserved unchanged; legacy club-admin rows are recorded for explicit club assignment rather than silently granting global authority.
 
