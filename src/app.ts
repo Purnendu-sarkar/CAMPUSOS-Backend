@@ -23,9 +23,8 @@ app.use(helmet());
 app.use(
 	cors({
 		origin: (origin, callback) => {
-			const allowed = config.frontend_url.split(",").map((item) => item.trim());
-			if (!origin || allowed.includes(origin)) return callback(null, true);
-			return callback(new Error("CORS origin is not allowed"));
+			if (!origin || config.frontend_origins.includes(origin)) return callback(null, true);
+			return callback(null, false);
 		},
 		credentials: true,
 	}),

@@ -21,17 +21,27 @@ export const accessTokenFor = (userId: string, sessionId: string) =>
 	jwtUtils.createToken({ sub: userId, sid: sessionId, jti: crypto.randomUUID() }, config.jwt_access_secret, "15m");
 
 export const rotateRefresh = async (rawRefresh: string, meta?: { userAgent?: string; ipAddress?: string }) => {
-	const current = await prisma.session.findUnique({ where: { refreshTokenHash: hashRefresh(rawRefresh) } });
-	if (!current) throw new AppError(httpStatus.UNAUTHORIZED, "Invalid refresh token.");
-	if (current.revokedAt) {
-		await prisma.session.updateMany({ where: { familyId: current.familyId, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: "REUSE_DETECTED" } });
+	const result = await prisma.$transaction(async (tx) => {
+		const current = await tx.session.findUnique({ where: { refreshTokenHash: hashRefresh(rawRefresh) } });
+		if (!current) throw new AppError(httpStatus.UNAUTHORIZED, "Invalid refresh token.");
+		const now = new Date();
+		if (current.revokedAt) {
+			return { reuseFamilyId: current.familyId } as const;
+		}
+		const claimed = await tx.session.updateMany({ where: { id: current.id, revokedAt: null, expiresAt: { gt: now } }, data: { revokedAt: now, revokeReason: "ROTATED", lastUsedAt: now } });
+		if (claimed.count !== 1) {
+			return { reuseFamilyId: current.familyId } as const;
+		}
+		const rawNext = crypto.randomBytes(32).toString("base64url");
+		const next = await tx.session.create({ data: { userId: current.userId, familyId: current.familyId, refreshTokenHash: hashRefresh(rawNext), rememberMe: current.rememberMe, expiresAt: new Date(Date.now() + (current.rememberMe ? AUTH_LIFETIMES.rememberRefreshSeconds : AUTH_LIFETIMES.refreshSeconds) * 1000), userAgent: meta?.userAgent ?? current.userAgent, ipAddress: meta?.ipAddress ?? current.ipAddress } });
+		await tx.session.update({ where: { id: current.id }, data: { replacedById: next.id } });
+		return { session: next, refreshToken: rawNext } as const;
+	});
+	if ("reuseFamilyId" in result) {
+		await prisma.session.updateMany({ where: { familyId: result.reuseFamilyId, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: "REUSE_DETECTED" } });
 		throw new AppError(httpStatus.UNAUTHORIZED, "Invalid refresh token.");
 	}
-	if (current.expiresAt <= new Date()) throw new AppError(httpStatus.UNAUTHORIZED, "Invalid refresh token.");
-	const rawNext = crypto.randomBytes(32).toString("base64url");
-	const next = await prisma.session.create({ data: { userId: current.userId, familyId: current.familyId, refreshTokenHash: hashRefresh(rawNext), rememberMe: current.rememberMe, expiresAt: new Date(Date.now() + (current.rememberMe ? AUTH_LIFETIMES.rememberRefreshSeconds : AUTH_LIFETIMES.refreshSeconds) * 1000), userAgent: meta?.userAgent ?? current.userAgent, ipAddress: meta?.ipAddress ?? current.ipAddress } });
-	await prisma.session.update({ where: { id: current.id }, data: { revokedAt: new Date(), revokeReason: "ROTATED", replacedById: next.id, lastUsedAt: new Date() } });
-	return { session: next, refreshToken: rawNext };
+	return result;
 };
 
 export const revokeSession = (sessionId: string, reason: "LOGOUT" | "PASSWORD_CHANGED" | "PASSWORD_RESET" | "ADMIN_ACTION" | "ACCOUNT_DISABLED" = "LOGOUT") => prisma.session.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: reason } });

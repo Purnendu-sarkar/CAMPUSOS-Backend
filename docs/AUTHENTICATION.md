@@ -10,17 +10,17 @@ The normal lifecycle is `PENDING_VERIFICATION -> ACTIVE` for eligible official-d
 
 ## Implemented endpoints
 
-- Authentication: register, verify/resend OTP, login, Google login, logout/logout-all, refresh rotation, password reset/change, `/auth/me`, and invitation acceptance.
+- Authentication: register, verify/resend OTP, login, Google login, logout/logout-all, refresh rotation, password reset/change, `/auth/me`, invitation preview (`POST /auth/invite/preview`), and invitation acceptance.
 - Admin: `/admin/users`, `/admin/users/:userId`, status actions, role grant/revoke, student-to-alumni conversion, `/admin/invites`, invite resend, and `/admin/audit-logs`.
 - Clubs: `/clubs`, `/clubs/my`, `/clubs/:clubId`, member add/remove/role change, advisor assignment, and admin approval/rejection/suspension under `/admin/clubs`.
 
-Invitation acceptance requires the invited email, token, name, and password. The frontend sends an invitation link and never displays or stores a temporary password.
+Invitation links carry the one-time token in the URL fragment (`/accept-invite#token=...&email=...`), which the browser removes immediately before the token is submitted in the POST body. Preview also accepts the token only in a validated POST body; it is never returned in JSON. Invitation acceptance requires the invited email, token, name, and password. The frontend never displays or stores a temporary password.
 
 ## Security contract
 
 Access JWTs are short-lived httpOnly cookies and contain only `sub`, `sid`, and `jti`. Refresh tokens are opaque random values, stored as SHA-256 hashes, rotated on every use, and revoked on logout, password events, account disabling, and reuse detection. Token values are never returned in JSON. OTP and invite hashes use `AUTH_TOKEN_PEPPER` with HMAC-SHA256.
 
-Passwords use bcrypt and are rehashed to the configured production cost when an older cost is encountered. Login, OTP, password-reset, and invite-resend flows have route-specific per-IP/per-email limits. Mutating cookie-authenticated requests require a matching allowed Origin/Referer. Uploads enforce size, MIME, and image-signature checks before storage.
+Passwords use bcrypt and are rehashed to the configured production cost when an older cost is encountered. Login, OTP, password-reset, and invite-resend flows have route-specific per-IP/per-target limits. Every mutating `/api/v1` request must include a configured Origin or Referer; missing and mismatched sources are rejected with 403, while GET/HEAD/OPTIONS remain unaffected. `FRONTEND_URL` accepts a comma-separated validated origin list. SMTP and Cloudinary variables are optional in development but required at production startup. Uploads enforce size, MIME, and image-signature checks before storage.
 
 ## Local setup and verification
 

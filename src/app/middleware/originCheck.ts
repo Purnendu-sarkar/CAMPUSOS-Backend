@@ -4,7 +4,7 @@ import config from "../config";
 import { AppError } from "../errors/AppError";
 import { originIsAllowedFor } from "./originPolicy";
 
-export const allowedFrontendOrigins = () => config.frontend_url.split(",").map((value) => value.trim()).filter(Boolean);
+export const allowedFrontendOrigins = () => config.frontend_origins;
 export const originIsAllowed = (source: string | undefined) => {
 	return originIsAllowedFor(source, allowedFrontendOrigins());
 };

@@ -15,6 +15,7 @@ import { accessTokenFor, createSession, revokeAllSessions, revokeSession, revoke
 import { safeUserInclude, toAuthMe } from "./user.mapper";
 import { isAllowedStatusTransition } from "../admin/admin.constants";
 import { assertPasswordPolicy, comparePassword, hashPassword, needsRehash } from "./password.service";
+import { assertGoogleEmailVerified } from "./google-identity";
 
 const publicUser = (user: { id: string; name: string; email: string; status: UserStatus; imageUrl: string | null }) => ({ id: user.id, name: user.name, email: user.email, status: user.status, imageUrl: user.imageUrl });
 const officialDomains = () => new Set(config.official_email_domains.split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
@@ -101,7 +102,9 @@ const googleLogin = async (payload: IGoogleLoginPayload, meta?: { userAgent?: st
 	if (!config.google_client_id) throw new AppError(httpStatus.BAD_REQUEST, "Google login is not configured.");
 	let googlePayload: TokenPayload | undefined;
 	try { googlePayload = (await googleClient.verifyIdToken({ idToken: payload.idToken, audience: config.google_client_id })).getPayload(); } catch { throw new AppError(httpStatus.UNAUTHORIZED, "Invalid Google credential."); }
-	if (!googlePayload?.email || !googlePayload.name) throw new AppError(httpStatus.UNAUTHORIZED, "Invalid Google credential.");
+	assertGoogleEmailVerified(googlePayload);
+	if (!googlePayload) throw new AppError(httpStatus.UNAUTHORIZED, "Invalid Google credential.");
+	if (!googlePayload.email || !googlePayload.name) throw new AppError(httpStatus.UNAUTHORIZED, "Invalid Google credential.");
 	const email = googlePayload.email.trim().toLowerCase();
 	let user = await prisma.user.findUnique({ where: { googleId: googlePayload.sub }, include: { roles: true } });
 	if (!user) {
@@ -161,13 +164,17 @@ const resetPassword = async (payload: IResetPasswordPayload) => {
 const acceptInvite = async (rawToken: string, email: string, input: { name: string; password: string; profile?: Record<string, unknown> }, meta?: { userAgent?: string; ipAddress?: string }) => {
 	assertPassword(input.password);
 	const { consumeInvite } = await import("./token.service");
-	const invite = await consumeInvite(rawToken, email.trim().toLowerCase());
-	if (!invite.intendedRole || await prisma.user.findUnique({ where: { email: invite.email } })) throw new AppError(httpStatus.CONFLICT, "Invitation cannot be accepted.");
-	const profile = (invite.payload ?? {}) as Record<string, unknown>;
-	const merged = { ...profile, ...(input.profile ?? {}) };
-	if (invite.intendedRole === Role.TEACHER && (!String(merged.department ?? "").trim() || !String(merged.designation ?? "").trim())) throw new AppError(httpStatus.BAD_REQUEST, "Teacher department and designation are required.");
-	const user = await prisma.user.create({ data: { name: input.name.trim(), email: invite.email, passwordHash: await hashPassword(input.password), emailVerifiedAt: new Date(), status: UserStatus.ACTIVE, roles: { create: { role: invite.intendedRole } }, ...(invite.intendedRole === Role.TEACHER ? { teacherProfile: { create: { employeeId: String(merged.employeeId ?? "").trim() || null, department: String(merged.department ?? "").trim(), designation: String(merged.designation ?? "").trim(), specialization: Array.isArray(merged.specialization) ? merged.specialization.map(String) : [], officeRoom: merged.officeRoom ? String(merged.officeRoom) : null } } } : {}) } });
-	return createAuthResult(user.id, false, meta);
+	const passwordHash = await hashPassword(input.password);
+	const userId = await prisma.$transaction(async (tx) => {
+		const invite = await consumeInvite(rawToken, email.trim().toLowerCase(), tx);
+		if (!invite.intendedRole || await tx.user.findUnique({ where: { email: invite.email } })) throw new AppError(httpStatus.CONFLICT, "Invitation cannot be accepted.");
+		const profile = (invite.payload ?? {}) as Record<string, unknown>;
+		const merged = { ...profile, ...(input.profile ?? {}) };
+		if (invite.intendedRole === Role.TEACHER && (!String(merged.department ?? "").trim() || !String(merged.designation ?? "").trim())) throw new AppError(httpStatus.BAD_REQUEST, "Teacher department and designation are required.");
+		const user = await tx.user.create({ data: { name: input.name.trim(), email: invite.email, passwordHash, emailVerifiedAt: new Date(), status: UserStatus.ACTIVE, roles: { create: { role: invite.intendedRole } }, ...(invite.intendedRole === Role.TEACHER ? { teacherProfile: { create: { employeeId: String(merged.employeeId ?? "").trim() || null, department: String(merged.department ?? "").trim(), designation: String(merged.designation ?? "").trim(), specialization: Array.isArray(merged.specialization) ? merged.specialization.map(String) : [], officeRoom: merged.officeRoom ? String(merged.officeRoom) : null } } } : {}) } });
+		return user.id;
+	});
+	return createAuthResult(userId, false, meta);
 };
 
 export const AuthService = { registerStudent, registerAlumni, verifyEmail, resendOtp, loginUser, googleLogin, refreshToken, getMe, changePassword, forgotPassword, resetPassword, acceptInvite, revokeSession, revokeSessionByRefresh, revokeAllSessions, getEffectivePermissions };

@@ -20,6 +20,7 @@ export const AUTH_RATE_LIMITS = {
 	otpVerify: { windowMs: 15 * 60 * 1000, max: 10 },
 	otpResend: { windowMs: 60 * 60 * 1000, max: 5 },
 	forgotPassword: { windowMs: 60 * 60 * 1000, max: 5 },
+	inviteResend: { windowMs: 60 * 60 * 1000, max: 5 },
 } as const;
 
 export const ROLES = ["STUDENT", "TEACHER", "ALUMNI", "MODERATOR", "ADMIN"] as const;

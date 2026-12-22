@@ -2,7 +2,7 @@ import ejs from "ejs";
 import httpStatus from "http-status";
 import path from "node:path";
 import { AuthTokenType, Role, UserStatus } from "../../../generated/prisma/enums";
-import type { Prisma } from "../../../generated/prisma/client";
+import { Prisma } from "../../../generated/prisma/client";
 import config from "../../config";
 import { AppError } from "../../errors/AppError";
 import { transporter } from "../../lib/nodemailer";
@@ -13,6 +13,7 @@ import { assertLastAdminProtection, assertSelfDisabling, isAllowedStatusTransiti
 type Actor = { id: string; email: string; name: string };
 type AuditInput = { actorId: string; action: string; targetType: string; targetId?: string; metadata?: Prisma.InputJsonValue };
 type ProfileInput = { teacherProfile?: { create: Prisma.TeacherProfileCreateWithoutUserInput }; studentProfile?: { create: Prisma.StudentProfileCreateWithoutUserInput }; alumniProfile?: { create: Prisma.AlumniProfileCreateWithoutUserInput } };
+type Db = Prisma.TransactionClient | typeof prisma;
 const DISABLING_STATUSES: readonly UserStatus[] = [UserStatus.SUSPENDED, UserStatus.DEACTIVATED, UserStatus.REJECTED];
 
 const audit = (tx: Prisma.TransactionClient, input: AuditInput) => tx.auditLog.create({ data: input });
@@ -26,16 +27,19 @@ const sendStatusEmail = async (email: string, name: string, status: UserStatus) 
 };
 const sendInviteEmail = async (email: string, role: Role, rawToken: string) => {
 	try {
-		const html = await ejs.renderFile(path.join(process.cwd(), "src/app/templates", "staff-invite-email.ejs"), { email, role, inviteUrl: `${config.frontend_url}/accept-invite?token=${encodeURIComponent(rawToken)}&email=${encodeURIComponent(email)}` });
+		const html = await ejs.renderFile(path.join(process.cwd(), "src/app/templates", "staff-invite-email.ejs"), { email, role, inviteUrl: `${config.frontend_url}/accept-invite#token=${encodeURIComponent(rawToken)}&email=${encodeURIComponent(email)}` });
 		await transporter.sendMail({ from: config.email_sender, to: email, subject: "Your CampusOS invitation", html });
 	} catch (error) {
 		console.error("Admin invite email delivery failed:", error instanceof Error ? error.message : "unknown error");
 	}
 };
 const safeListItem = (user: { id: string; name: string; email: string; status: UserStatus; createdAt: Date; roles: { role: Role }[] }) => ({ id: user.id, name: user.name, email: user.email, status: user.status, roles: user.roles.map((item) => item.role), createdAt: user.createdAt });
-const assertNotLastAdmin = async (userId: string) => {
-	const isAdmin = await prisma.userRole.findUnique({ where: { userId_role: { userId, role: Role.ADMIN } } });
-	assertLastAdminProtection(Boolean(isAdmin), await prisma.userRole.count({ where: { role: Role.ADMIN } }));
+const lockAdminMutation = (db: Db) => db.$queryRaw(Prisma.sql`SELECT "id" FROM "users" WHERE "isDeleted" = false ORDER BY "id" LIMIT 1 FOR UPDATE`);
+const assertNotLastAdmin = async (userId: string, db: Db = prisma) => {
+	await lockAdminMutation(db);
+	const isActiveAdmin = await db.userRole.findFirst({ where: { userId, role: Role.ADMIN, user: { status: UserStatus.ACTIVE, isDeleted: false } } });
+	const activeAdminCount = await db.userRole.count({ where: { role: Role.ADMIN, user: { status: UserStatus.ACTIVE, isDeleted: false } } });
+	assertLastAdminProtection(Boolean(isActiveAdmin), activeAdminCount);
 };
 const profileData = (role: Role, profile: Record<string, unknown> | undefined): ProfileInput => {
 	if (role === Role.TEACHER) {
@@ -72,13 +76,25 @@ export const changeStatus = async (userId: string, targetStatus: UserStatus, rea
 	if (!target.emailVerifiedAt) throw new AppError(httpStatus.BAD_REQUEST, "Only verified users can receive a status change.");
 	if (!isAllowedStatusTransition(target.status, targetStatus)) throw new AppError(httpStatus.CONFLICT, `Invalid status transition from ${target.status} to ${targetStatus}.`);
 	assertSelfDisabling(actor.id, userId, targetStatus);
-	if (DISABLING_STATUSES.includes(targetStatus)) await assertNotLastAdmin(userId);
-	const updated = await prisma.$transaction(async (tx) => {
+	let updated: { id: string; email: string; name: string; status: UserStatus };
+	try {
+		updated = await prisma.$transaction(async (tx) => {
+		if (DISABLING_STATUSES.includes(targetStatus)) await lockAdminMutation(tx);
+		const currentTarget = await tx.user.findUnique({ where: { id: userId }, include: { roles: true } });
+		if (!currentTarget || currentTarget.isDeleted) throw new AppError(httpStatus.NOT_FOUND, "User not found.");
+		if (!currentTarget.emailVerifiedAt) throw new AppError(httpStatus.BAD_REQUEST, "Only verified users can receive a status change.");
+		if (!isAllowedStatusTransition(currentTarget.status, targetStatus)) throw new AppError(httpStatus.CONFLICT, `Invalid status transition from ${currentTarget.status} to ${targetStatus}.`);
+		assertSelfDisabling(actor.id, userId, targetStatus);
+		if (DISABLING_STATUSES.includes(targetStatus)) await assertNotLastAdmin(userId, tx);
 		const user = await tx.user.update({ where: { id: userId }, data: { status: targetStatus } });
 		if (DISABLING_STATUSES.includes(targetStatus)) await tx.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: "ADMIN_ACTION" } });
 		await audit(tx, { actorId: actor.id, action: `USER_${targetStatus}`, targetType: "USER", targetId: userId, metadata: reason ? { reason } : undefined });
 		return user;
-	});
+		}, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+	} catch (error) {
+		if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") throw new AppError(httpStatus.CONFLICT, "The administrator status changed concurrently. Please retry.");
+		throw error;
+	}
 	await sendStatusEmail(updated.email, updated.name, targetStatus);
 	return { id: updated.id, status: updated.status };
 };
@@ -100,10 +116,7 @@ export const grantRole = async (userId: string, role: Role, profile: Record<stri
 
 export const revokeRole = async (userId: string, role: Role, actor: Actor) => {
 	if (role === Role.ADMIN && actor.id === userId) throw new AppError(httpStatus.FORBIDDEN, "An administrator cannot remove their own ADMIN role.");
-	if (role === Role.ADMIN) await assertNotLastAdmin(userId);
-	const existing = await prisma.userRole.findUnique({ where: { userId_role: { userId, role } } });
-	if (!existing) throw new AppError(httpStatus.NOT_FOUND, "Role assignment not found.");
-	await prisma.$transaction(async (tx) => { await tx.userRole.delete({ where: { userId_role: { userId, role } } }); await audit(tx, { actorId: actor.id, action: "ROLE_REVOKED", targetType: "USER", targetId: userId, metadata: { role } }); });
+	await prisma.$transaction(async (tx) => { if (role === Role.ADMIN) await assertNotLastAdmin(userId, tx); await tx.userRole.delete({ where: { userId_role: { userId, role } } }); await audit(tx, { actorId: actor.id, action: "ROLE_REVOKED", targetType: "USER", targetId: userId, metadata: { role } }); });
 	return getUserDetail(userId);
 };
 
