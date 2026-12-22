@@ -21,7 +21,7 @@ router.get("/me", authAllowPending(), AuthController.getMe);
 router.post("/change-password", auth(), validateRequest(AuthValidation.ChangePasswordZodSchema), AuthController.changePassword);
 router.post("/forgot-password", createAuthRateLimiter("forgotPassword", true), validateRequest(AuthValidation.ForgotPasswordZodSchema), AuthController.forgotPassword);
 router.post("/reset-password", validateRequest(AuthValidation.ResetPasswordZodSchema), AuthController.resetPassword);
-router.get("/invite/:token", AuthController.previewInvite);
+router.post("/invite/preview", validateRequest(AuthValidation.InvitePreviewZodSchema), AuthController.previewInvite);
 router.post("/accept-invite", validateRequest(acceptInviteSchema), AuthController.acceptInvite);
 
 export const AuthRoutes = router;

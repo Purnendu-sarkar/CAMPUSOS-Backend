@@ -122,18 +122,19 @@ INSERT INTO teacher_profiles (id,"userId","employeeId",department,designation,sp
 	if (-not $frontendReady) { Get-Content -LiteralPath $frontendLog, $frontendErrorLog -ErrorAction SilentlyContinue; throw "Frontend did not start for rewrite smoke." }
 	$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 	$loginBody = @{ email = "rehearsal-admin@example.invalid"; password = "RehearsalPassword-Only-Local-123" } | ConvertTo-Json
-	$login = Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/v1/auth/login" -WebSession $session -ContentType "application/json" -Body $loginBody
+	$browserHeaders = @{ Origin = "http://localhost:3000" }
+	$login = Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/v1/auth/login" -WebSession $session -Headers $browserHeaders -ContentType "application/json" -Body $loginBody
 	if (-not $login.success) { throw "Frontend rewrite admin login failed." }
 	$me = Invoke-RestMethod -Method Get -Uri "http://localhost:3000/api/v1/auth/me" -WebSession $session
 	if ($me.data.roles -notcontains "ADMIN") { throw "Frontend rewrite /auth/me did not return ADMIN." }
 	$smokeEmail = "smoke-$([guid]::NewGuid().ToString('N'))@example.com"
 	$registerBody = @{ name = "Smoke Pending"; email = $smokeEmail; password = "SmokePassword-123"; studentId = "SMOKE-$([guid]::NewGuid().ToString('N').Substring(0,8))"; department = "CSE"; batch = "2026" } | ConvertTo-Json
-	Invoke-RestMethod -Method Post -Uri "http://localhost:5000/api/v1/auth/register/student" -ContentType "application/json" -Body $registerBody | Out-Null
+	Invoke-RestMethod -Method Post -Uri "http://localhost:5000/api/v1/auth/register/student" -Headers $browserHeaders -ContentType "application/json" -Body $registerBody | Out-Null
 	$smokeUserId = Invoke-DbSql "SELECT id FROM users WHERE email = '$smokeEmail';" -Scalar
 	Invoke-DbSql "UPDATE users SET ""emailVerifiedAt"" = NOW(), status = 'PENDING_APPROVAL' WHERE id = '$smokeUserId';" | Out-Null
-	$approve = Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/v1/admin/users/$smokeUserId/approve" -WebSession $session -ContentType "application/json" -Body '{}'
+	$approve = Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/v1/admin/users/$smokeUserId/approve" -WebSession $session -Headers $browserHeaders -ContentType "application/json" -Body '{}'
 	if ($approve.data.status -ne "ACTIVE") { throw "Frontend rewrite admin approval failed." }
-	Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/v1/auth/logout" -WebSession $session | Out-Null
+	Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/v1/auth/logout" -WebSession $session -Headers $browserHeaders | Out-Null
 	Write-Host "PASS frontend rewrite smoke: login, auth/me, approve, logout"
 	Write-Host "REHEARSAL_COMPLETED"
 }

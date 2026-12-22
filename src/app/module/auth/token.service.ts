@@ -50,18 +50,20 @@ export const verifyOtp = async (input: {
 		where: { email: input.email, type, consumedAt: null },
 		orderBy: { createdAt: "desc" },
 	});
-	if (!token || token.expiresAt <= new Date() || token.attempts >= AUTH_LIFETIMES.maxOtpAttempts) {
+	const now = new Date();
+	if (!token || token.expiresAt <= now || token.attempts >= AUTH_LIFETIMES.maxOtpAttempts) {
 		throw new AppError(httpStatus.BAD_REQUEST, "Invalid or expired verification code.");
 	}
 	if (token.tokenHash !== hashToken(input.value)) {
-		const attempts = token.attempts + 1;
-		await prisma.authToken.update({
-			where: { id: token.id },
-			data: { attempts, ...(attempts >= AUTH_LIFETIMES.maxOtpAttempts ? { consumedAt: new Date() } : {}) },
+		const attempted = await prisma.authToken.updateMany({
+			where: { id: token.id, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: AUTH_LIFETIMES.maxOtpAttempts } },
+			data: { attempts: { increment: 1 } },
 		});
+		if (attempted.count === 1) await prisma.authToken.updateMany({ where: { id: token.id, consumedAt: null, attempts: { gte: AUTH_LIFETIMES.maxOtpAttempts } }, data: { consumedAt: now } });
 		throw new AppError(httpStatus.BAD_REQUEST, "Invalid or expired verification code.");
 	}
-	await prisma.authToken.update({ where: { id: token.id }, data: { consumedAt: new Date() } });
+	const consumed = await prisma.authToken.updateMany({ where: { id: token.id, tokenHash: token.tokenHash, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: AUTH_LIFETIMES.maxOtpAttempts } }, data: { consumedAt: now } });
+	if (consumed.count !== 1) throw new AppError(httpStatus.BAD_REQUEST, "Invalid or expired verification code.");
 	return token;
 };
 
@@ -86,14 +88,15 @@ export const issueInvite = async (input: {
 	return raw;
 };
 
-export const consumeInvite = async (raw: string, expectedEmail?: string) => {
-	const token = await prisma.authToken.findFirst({
+export const consumeInvite = async (raw: string, expectedEmail?: string, db: Prisma.TransactionClient | typeof prisma = prisma) => {
+	const token = await db.authToken.findFirst({
 		where: { tokenHash: hashToken(raw), type: AuthTokenType.INVITE, consumedAt: null },
 	});
 	if (!token || token.expiresAt <= new Date() || expectedEmail && token.email !== expectedEmail.trim().toLowerCase()) {
 		throw new AppError(httpStatus.BAD_REQUEST, "Invalid or expired invitation.");
 	}
-	await prisma.authToken.update({ where: { id: token.id }, data: { consumedAt: new Date() } });
+	const consumed = await db.authToken.updateMany({ where: { id: token.id, type: AuthTokenType.INVITE, consumedAt: null, expiresAt: { gt: new Date() }, ...(expectedEmail ? { email: expectedEmail.trim().toLowerCase() } : {}) }, data: { consumedAt: new Date() } });
+	if (consumed.count !== 1) throw new AppError(httpStatus.BAD_REQUEST, "Invalid or expired invitation.");
 	return token;
 };
 

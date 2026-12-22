@@ -82,6 +82,10 @@ const AcceptInviteZodSchema = z.object({
 	profile: z.record(z.string(), z.unknown()).optional(),
 }).strict();
 
+const InvitePreviewZodSchema = z.object({
+	token: z.string().min(43).max(128).regex(/^[A-Za-z0-9_-]+$/, "Invitation token format is invalid."),
+}).strict();
+
 export const AuthValidation = {
 	StudentRegistrationZodSchema,
 	AlumniRegistrationZodSchema,
@@ -93,4 +97,5 @@ export const AuthValidation = {
 	ForgotPasswordZodSchema,
 	ResetPasswordZodSchema,
 	AcceptInviteZodSchema,
+	InvitePreviewZodSchema,
 };

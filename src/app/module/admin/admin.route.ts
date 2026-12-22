@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requirePermission } from "../../middleware/checkAuth";
 import { validateRequestParts } from "../../middleware/validateRequestParts";
+import { createAuthRateLimiter } from "../../middleware/authRateLimiter";
 import { PERMISSIONS } from "../auth/auth.constants";
 import { AdminController } from "./admin.controller";
 import { AdminValidation } from "./admin.validation";
@@ -21,7 +22,7 @@ router.delete("/users/:id/roles/:role", admin, validateRequestParts({ params: Ad
 router.post("/users/:id/convert-to-alumni", admin, validateRequestParts({ params: AdminValidation.userParams, body: AdminValidation.convertAlumniBody }), AdminController.convertToAlumni);
 router.post("/invites", admin, validateRequestParts({ body: AdminValidation.inviteBody }), AdminController.createInvite);
 router.get("/invites", admin, validateRequestParts({ query: AdminValidation.inviteListQuery }), AdminController.listInvites);
-router.post("/invites/:id/resend", admin, validateRequestParts({ params: AdminValidation.inviteParams }), AdminController.resendInvite);
+router.post("/invites/:id/resend", createAuthRateLimiter("inviteResend", true), admin, validateRequestParts({ params: AdminValidation.inviteParams }), AdminController.resendInvite);
 router.get("/audit-logs", audit, validateRequestParts({ query: AdminValidation.auditQuery }), AdminController.listAuditLogs);
 
 export const AdminRoutes = router;
